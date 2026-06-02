@@ -285,7 +285,7 @@ function StatusBar({
       </AnimatePresence>
 
       <div className="text-xs text-zinc-700">
-        GPT-4o · 996 laws
+        GPT-4o · 1,040 laws
       </div>
     </div>
   );
