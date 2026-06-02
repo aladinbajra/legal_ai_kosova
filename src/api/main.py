@@ -24,27 +24,10 @@ from src.db.tracker import init_db
 log = get_logger(__name__)
 
 
-# ── UTF-8 compatible JSON response ────────────────────────────────────────────
-#
-# Starlette's default JSONResponse uses ensure_ascii=False, which sends raw
-# multi-byte UTF-8 in the response body.  PowerShell 5.1 on Windows interprets
-# those bytes as Windows-1252, turning 'ë' (UTF-8: 0xC3 0xAB) into 'Ã«'.
-#
-# Using ensure_ascii=True encodes every non-ASCII character as \uXXXX inside
-# the JSON string.  Any JSON parser — PowerShell, curl, Python, browsers —
-# decodes ë back to 'ë' correctly, regardless of system locale or code page.
-#
-# This is the correct fix: the wire format stays UTF-8, but the JSON payload is
-# pure ASCII so no client-side encoding interpretation can corrupt the text.
-
+# ensure_ascii=True encodes non-ASCII chars as \uXXXX, preventing encoding
+# mismatches on clients like PowerShell 5.1 that misread raw UTF-8 bytes.
 class UTF8JSONResponse(JSONResponse):
-    """
-    JSONResponse with ensure_ascii=True.
-
-    All non-ASCII characters (Albanian ë, ç, ë etc.) are encoded as \\uXXXX
-    escape sequences inside the JSON string.  Every client decodes these
-    correctly regardless of system encoding.
-    """
+    """JSONResponse with ensure_ascii=True for universal client compatibility."""
     media_type = "application/json; charset=utf-8"
 
     def render(self, content: Any) -> bytes:
@@ -56,8 +39,6 @@ class UTF8JSONResponse(JSONResponse):
             separators=(",", ":"),
         ).encode("utf-8")
 
-
-# ── Startup / shutdown ────────────────────────────────────────────────────────
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -77,8 +58,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     log.info("app_shutdown")
 
-
-# ── App factory ───────────────────────────────────────────────────────────────
 
 def create_app() -> FastAPI:
     app = FastAPI(

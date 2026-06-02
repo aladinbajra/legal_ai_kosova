@@ -1,22 +1,8 @@
 #!/usr/bin/env python3
 """
-Bulk Downloader & Asset Organizer
-===================================
-Reads law metadata from scraper_state.db (written by gazette_historical_scraper.py),
-visits each ActDetail.aspx page, extracts the PDF download URL via a multi-strategy
-fall-through selector system, downloads the binary, validates it, and saves it into a
-structured year/filename hierarchy — all idempotently.
-
-Integration contract with gazette_historical_scraper.py:
-  - Reads:  laws table in scraper_state.db
-  - Writes: downloads table in the same scraper_state.db
-  - Output: data/storage/raw/<YYYY>/<act_id>_<clean_title>.pdf
-
-Concurrency model:
-  - 1 browser, N pages in a pool (default N=3) — limits detail-page navigation
-  - httpx AsyncClient for binary streaming (separate from browser, pooled connection)
-  - asyncio.Semaphore(N) ensures the total in-flight operations never exceeds N
-    even during the async gap between page release and download completion
+Reads laws from scraper_state.db, finds the PDF URL on each ActDetail.aspx page,
+downloads and validates the binary, then saves it to data/storage/raw/<YYYY>/.
+Idempotent; resumes from where it left off on re-run.
 """
 from __future__ import annotations
 

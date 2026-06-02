@@ -1,14 +1,4 @@
-"""
-Hybrid search (dense + sparse RRF) against the Qdrant legal corpus.
-
-This module is the single retrieval interface for the agent pipeline.
-It replaces src/agents/tools.py, which was incorrectly placed in the
-agent orchestration package.
-
-Public API:
-    HybridSearchInput   — search parameters
-    hybrid_search       — async function returning list[RetrievedDocument]
-"""
+"""Hybrid search (dense + sparse RRF) against the Qdrant legal corpus."""
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +33,6 @@ from src.search.models import LegalCitation, RetrievedDocument
 log = get_logger(__name__)
 
 
-
 class HybridSearchInput(BaseModel):
     semantic_query: str = Field(description="Natural-language query for semantic similarity search")
     keyword_terms: list[str] = Field(default_factory=list, description="BM25 keyword terms")
@@ -56,17 +45,8 @@ class HybridSearchInput(BaseModel):
     law_name_hint: Optional[str] = Field(None)
 
 
-# ── Embedding helpers ─────────────────────────────────────────────────────────
-
 @lru_cache(maxsize=1)
 def _get_openai_client() -> AsyncOpenAI:
-    """
-    Singleton AsyncOpenAI client — created once, reused across all embedding calls.
-
-    Creating a new client per call instantiates a new httpx connection pool,
-    wasting resources and adding latency.  The singleton shares one pool for
-    the process lifetime, which is correct and thread/task-safe.
-    """
     return AsyncOpenAI(api_key=settings.openai_api_key)
 
 
@@ -93,8 +73,6 @@ def _embed_sparse(text: str) -> qmodels.SparseVector:
         log.warning("sparse_embedding_failed", error=str(exc))
         return qmodels.SparseVector(indices=[], values=[])
 
-
-# ── Filter builder ────────────────────────────────────────────────────────────
 
 def _build_filter(inp: HybridSearchInput) -> Optional[qmodels.Filter]:
     must: list[qmodels.Condition] = []
@@ -137,8 +115,6 @@ def _build_filter(inp: HybridSearchInput) -> Optional[qmodels.Filter]:
     return qmodels.Filter(must=must) if must else None
 
 
-# ── Result mapper ─────────────────────────────────────────────────────────────
-
 def _hit_to_document(hit: qmodels.ScoredPoint) -> RetrievedDocument:
     p = hit.payload or {}
     return RetrievedDocument(
@@ -160,19 +136,8 @@ def _hit_to_document(hit: qmodels.ScoredPoint) -> RetrievedDocument:
     )
 
 
-# ── Public search function ────────────────────────────────────────────────────
-
 async def hybrid_search(inp: HybridSearchInput) -> list[RetrievedDocument]:
-    """
-    Hybrid vector search combining dense (OpenAI) + sparse (SPLADE) vectors
-    via Reciprocal Rank Fusion.  Falls back to dense-only if fastembed is
-    unavailable or the sparse vector is empty.
-
-    RRF is used instead of weighted (α·dense + β·sparse) sums because it is
-    parameter-free and consistently outperforms hand-tuned weights on legal
-    corpora where exact terminology (sparse) and contextual meaning (dense)
-    both matter.
-    """
+    """RRF fusion of dense (OpenAI) + sparse (SPLADE) vectors. Falls back to dense-only."""
     client = get_qdrant_client()
     metadata_filter = _build_filter(inp)
     keyword_text = " ".join(inp.keyword_terms) if inp.keyword_terms else inp.semantic_query

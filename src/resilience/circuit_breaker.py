@@ -22,16 +22,7 @@ class CircuitBreakerOpenError(Exception):
 
 
 class CircuitBreaker:
-    """
-    Thread-safe async circuit breaker.
-
-    Parameters
-    ──────────
-    name              : str   — human-readable name (for logs/metrics)
-    failure_threshold : int   — consecutive failures before opening
-    reset_timeout     : float — seconds in OPEN before moving to HALF_OPEN
-    half_open_max_calls: int  — concurrent probes allowed in HALF_OPEN (usually 1)
-    """
+    """Async circuit breaker with CLOSED / OPEN / HALF_OPEN states."""
 
     _CLOSED    = "closed"
     _OPEN      = "open"
@@ -55,8 +46,6 @@ class CircuitBreaker:
         self._half_open_max     = half_open_max_calls
         self._lock              = asyncio.Lock()
 
-    # ── State accessors ───────────────────────────────────────────────────────
-
     @property
     def state(self) -> str:
         return self._state
@@ -64,8 +53,6 @@ class CircuitBreaker:
     @property
     def is_open(self) -> bool:
         return self._state == self._OPEN
-
-    # ── Core logic ────────────────────────────────────────────────────────────
 
     async def call(
         self,
@@ -156,8 +143,6 @@ class CircuitBreaker:
         self._failures = 0
         self._opened_at = 0.0
 
-
-# ── Pre-built breakers for the application's external dependencies ─────────────
 
 qdrant_breaker = CircuitBreaker(
     name="qdrant",

@@ -31,7 +31,6 @@ from typing import Optional
 import httpx
 from bs4 import BeautifulSoup
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
 BASE_DIR    = Path(__file__).parent.parent
 DATA_DIR    = BASE_DIR / "data"
 DATASET     = DATA_DIR / "gazette_scrape" / "laws_dataset.json"
@@ -41,14 +40,12 @@ RAW_DIR     = DATA_DIR / "storage" / "raw"
 BASE_URL    = "https://gzk.rks-gov.net"
 DOC_URL     = BASE_URL + "/ActDocumentDetail.aspx?ActID={act_id}"
 
-# ── Config ────────────────────────────────────────────────────────────────────
 WORKERS         = 5      # concurrent downloads
-DELAY_S         = 0.3    # seconds between requests per worker
-REQUEST_TIMEOUT = 45     # seconds per HTTP call
-MIN_PDF_BYTES   = 1_024  # 1 KB minimum — reject HTML error pages served as PDF
-MAX_PDF_BYTES   = 100 * 1024 * 1024   # 100 MB sanity ceiling
+DELAY_S         = 0.3
+REQUEST_TIMEOUT = 45
+MIN_PDF_BYTES   = 1_024
+MAX_PDF_BYTES   = 100 * 1024 * 1024
 
-# ── Status ────────────────────────────────────────────────────────────────────
 @dataclass
 class DownloadResult:
     act_id:        str
@@ -59,8 +56,6 @@ class DownloadResult:
     error:         str = ""
     downloaded_at: str = ""
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _safe_filename(title: str, max_len: int = 80) -> str:
     """Turn a law title into a safe filesystem slug."""
@@ -87,8 +82,6 @@ def _extract_viewstate(content: bytes) -> dict[str, str]:
             fields[fid] = tag.get("value", "")
     return fields
 
-
-# ── Per-law download ──────────────────────────────────────────────────────────
 
 async def _download_one(
     law: dict,
@@ -119,14 +112,12 @@ async def _download_one(
     async with semaphore:
         url = DOC_URL.format(act_id=act_id)
         try:
-            # ── Step 1: GET → collect VIEWSTATE ──────────────────────────────
             r1 = await client.get(url)
             r1.raise_for_status()
             vs = _extract_viewstate(r1.content)
 
             await asyncio.sleep(DELAY_S)
 
-            # ── Step 2: POST → stream PDF ─────────────────────────────────────
             form = {
                 **vs,
                 "ctl00$MainContent$imgPDF.x": "1",
@@ -148,7 +139,6 @@ async def _download_one(
                     stats["no_pdf"] += 1
                 return
 
-            # ── Save to disk ──────────────────────────────────────────────────
             out_dir.mkdir(parents=True, exist_ok=True)
             out_path.write_bytes(pdf_data)
 
@@ -174,8 +164,6 @@ async def _download_one(
                 stats["failed"] += 1
 
 
-# ── Progress printer ──────────────────────────────────────────────────────────
-
 def _print_progress(stats: dict, total: int, elapsed: float) -> None:
     done = stats["ok"] + stats["skipped"] + stats["no_pdf"] + stats["failed"]
     pct  = done / total * 100 if total else 0
@@ -191,8 +179,6 @@ def _print_progress(stats: dict, total: int, elapsed: float) -> None:
         end="", flush=True,
     )
 
-
-# ── Main ──────────────────────────────────────────────────────────────────────
 
 async def run() -> None:
     if not DATASET.exists():
@@ -211,7 +197,6 @@ async def run() -> None:
 
     RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Load existing status for resume support
     existing: dict[str, dict] = {}
     if STATUS_FILE.exists():
         try:
@@ -225,7 +210,6 @@ async def run() -> None:
     lock   = asyncio.Lock()
     stats  = {"ok": 0, "skipped": 0, "failed": 0, "no_pdf": 0}
 
-    # Pre-populate done list with existing successful downloads
     already_done_ids: set[str] = set()
     for rec in existing.values():
         if rec.get("status") in ("ok", "skipped"):
@@ -264,7 +248,6 @@ async def run() -> None:
             for law in pending
         ]
 
-        # Progress loop — print every 2 seconds while tasks run
         while tasks:
             finished = [t for t in tasks if t.done()]
             tasks    = [t for t in tasks if not t.done()]
@@ -272,14 +255,12 @@ async def run() -> None:
             if tasks:
                 await asyncio.sleep(2)
 
-        # Final drain
         await asyncio.gather(*tasks, return_exceptions=True)
 
     elapsed = time.time() - t0
     _print_progress(stats, total, elapsed)
     print()
 
-    # ── Save status file ──────────────────────────────────────────────────────
     STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
     status_payload = {
         "run_at":  datetime.now(timezone.utc).isoformat(),
@@ -292,7 +273,6 @@ async def run() -> None:
         encoding="utf-8",
     )
 
-    # ── Summary ───────────────────────────────────────────────────────────────
     total_mb = sum(r.size_bytes for r in done if r.status == "ok") / (1024 * 1024)
     print()
     print("=" * 55)

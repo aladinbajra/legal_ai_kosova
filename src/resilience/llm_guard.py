@@ -15,34 +15,23 @@ from src.resilience.circuit_breaker import CircuitBreakerOpenError, openai_break
 
 log = get_logger(__name__)
 
-# ── Retry / fallback tuning ───────────────────────────────────────────────────
-
 _MAX_PRIMARY_ATTEMPTS  = 2
 _BASE_BACKOFF_S        = 1.0    # first retry waits 1s, second 2s
 _OPENAI_TRANSIENT_CODES = {429, 500, 502, 503, 504}
 
 
-# ── Cached LLM factories ──────────────────────────────────────────────────────
-
 @lru_cache(maxsize=8)
 def _build_llm(model: str, temperature: float) -> ChatOpenAI:
-    """
-    Build and cache a ChatOpenAI instance keyed by (model, temperature).
-
-    lru_cache ensures we share connection pools across the process lifetime.
-    Changing temperature creates a new instance but existing ones are kept warm.
-    """
+    """Return a cached ChatOpenAI instance keyed by (model, temperature)."""
     return ChatOpenAI(
         model=model,
         temperature=temperature,
         api_key=settings.openai_api_key,
         response_format={"type": "json_object"},
         seed=42,
-        max_retries=0,  # We handle retries ourselves for full control
+        max_retries=0,
     )
 
-
-# ── Core resilient invocation ─────────────────────────────────────────────────
 
 async def resilient_invoke(
     messages: list[BaseMessage],
@@ -51,21 +40,7 @@ async def resilient_invoke(
     primary_model: Optional[str] = None,
     fallback_model: Optional[str] = None,
 ) -> str:
-    """
-    Invoke the LLM with retry + fallback.  Returns the raw content string.
-
-    Parameters
-    ──────────
-    messages       : LangChain message list (SystemMessage + HumanMessage)
-    temperature    : Generation temperature (0.0 for deterministic, ≤0.1 for retries)
-    primary_model  : Defaults to settings.openai_model (GPT-4o)
-    fallback_model : Defaults to settings.openai_model_fast (GPT-4o-mini)
-
-    Raises
-    ──────
-    CircuitBreakerOpenError  — OpenAI breaker is OPEN; fail fast
-    Exception                — Both primary and fallback failed after all retries
-    """
+    """Invoke the LLM with retry + fallback. Returns the raw content string."""
     primary_model  = primary_model  or settings.openai_model
     fallback_model = fallback_model or settings.openai_model_fast
 

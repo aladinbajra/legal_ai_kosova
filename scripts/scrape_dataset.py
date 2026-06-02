@@ -26,7 +26,7 @@ LIST_URL    = f"{BASE_URL}/LawInForceList.aspx"
 OUT_DIR     = Path(__file__).parent.parent / "data" / "gazette_scrape"
 OUT_CSV     = OUT_DIR / "laws_dataset.csv"
 OUT_JSON    = OUT_DIR / "laws_dataset.json"
-DELAY_S     = 1.0          # polite delay between page requests
+DELAY_S     = 1.0
 
 @dataclass
 class LawRecord:
@@ -36,9 +36,7 @@ class LawRecord:
     date_published: str   # original DD.MM.YYYY
     date_iso:       str   # converted to YYYY-MM-DD
     gazette_number: str
-    detail_url:     str   # full URL to ActDetail.aspx
-
-# ── Helpers ──────────────────────────────────────────────────────────────────
+    detail_url:     str
 
 CLIENT = httpx.Client(
     verify=False,
@@ -139,13 +137,10 @@ def _post_page(viewstate: dict[str, str], target: str) -> tuple[BeautifulSoup, b
     return BeautifulSoup(r.content, "lxml"), r.content
 
 
-# ── Main scrape loop ──────────────────────────────────────────────────────────
-
 def scrape_all() -> list[LawRecord]:
     all_records: list[LawRecord] = []
     seen_ids: set[str] = set()
 
-    # ── Page 1 (GET) ──────────────────────────────────────────────────────────
     print("Fetching page 1 …")
     r1 = CLIENT.get(LIST_URL)
     r1.raise_for_status()
@@ -158,8 +153,6 @@ def scrape_all() -> list[LawRecord]:
         vs = _extract_viewstate(soup)
         last_soup, _ = _post_page(vs, last_target)
 
-        # Find the current page number from pager (the bold/selected page)
-        # ASP.NET GridView: the selected page is a <span> not a link
         pager_spans = last_soup.find_all("span")
         last_page_num = None
         for span in pager_spans:
@@ -172,7 +165,6 @@ def scrape_all() -> list[LawRecord]:
         else:
             print("Could not determine total pages from last page, continuing anyway")
 
-    # ── Scrape from page 1 forward ────────────────────────────────────────────
     print("\nScraping page 1 …")
     rows = _parse_rows(soup)
     for rec in rows:
@@ -225,7 +217,6 @@ def scrape_all() -> list[LawRecord]:
 def save(records: list[LawRecord]) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # ── CSV ──────────────────────────────────────────────────────────────────
     fieldnames = list(asdict(records[0]).keys())
     with open(OUT_CSV, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -234,7 +225,6 @@ def save(records: list[LawRecord]) -> None:
             writer.writerow(asdict(rec))
     print(f"\nCSV saved → {OUT_CSV}  ({len(records)} rows)")
 
-    # ── JSON ─────────────────────────────────────────────────────────────────
     payload = {
         "scraped_at": datetime.now(timezone.utc).isoformat(),
         "source":     LIST_URL,

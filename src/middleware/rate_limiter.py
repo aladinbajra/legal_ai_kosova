@@ -14,8 +14,6 @@ from src.core.observability import get_logger
 
 log = get_logger(__name__)
 
-# ── Configuration ─────────────────────────────────────────────────────────────
-
 BUCKET_CAPACITY   = 10        # max burst — tokens per bucket
 REFILL_RATE_PER_S = 10 / 60  # 10 requests per minute → 0.1667 tokens/second
 BUCKET_TTL_S      = 300       # Redis key expiry (seconds) — 5-minute inactivity window
@@ -53,8 +51,6 @@ else
 end
 """
 
-
-# ── Backend implementations ────────────────────────────────────────────────────
 
 class _InMemoryBucket:
     """Per-client in-memory token bucket for single-instance fallback."""
@@ -148,8 +144,6 @@ class RedisRateLimiter:
         return allowed, remaining, retry_after
 
 
-# ── Factory singleton ─────────────────────────────────────────────────────────
-
 _limiter_instance: Optional[InMemoryRateLimiter | RedisRateLimiter] = None
 _limiter_init_lock = asyncio.Lock()
 
@@ -186,23 +180,10 @@ async def _get_limiter() -> InMemoryRateLimiter | RedisRateLimiter:
         return _limiter_instance
 
 
-# ── Client ID extraction ──────────────────────────────────────────────────────
-
 def _extract_client_id(request: Request) -> str:
-    """
-    Identify the client for rate-limiting purposes.
-
-    Priority:
-    1. X-API-Key header (authenticated clients get a named bucket — fair per-user)
-    2. X-Forwarded-For header (behind a load balancer / proxy)
-    3. Direct client IP (direct connection)
-
-    Prefer key-based identification so legitimate power users aren't throttled
-    by a noisy neighbour sharing the same NAT IP.
-    """
+    """Return a rate-limit bucket key: API key, forwarded IP, or direct IP."""
     api_key = request.headers.get("x-api-key", "").strip()
     if api_key:
-        # Truncate key for the bucket identifier (don't log the full key)
         return f"key:{api_key[:16]}"
 
     forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
@@ -212,20 +193,8 @@ def _extract_client_id(request: Request) -> str:
     return f"ip:{request.client.host if request.client else 'unknown'}"
 
 
-# ── FastAPI dependency ────────────────────────────────────────────────────────
-
 async def require_rate_limit(request: Request) -> None:
-    """
-    FastAPI dependency — enforces the token bucket limit.
-
-    On denial: raises HTTP 429 with Retry-After + X-RateLimit-* headers.
-    On success: injects X-RateLimit-Remaining and X-RateLimit-Limit headers
-    into the response via request.state (picked up by the timing middleware).
-
-    Wire up:
-        @router.post("/query")
-        async def query(..., _: None = Depends(require_rate_limit)):
-    """
+    """FastAPI dependency that enforces the token bucket limit. Raises HTTP 429 on denial."""
     client_id = _extract_client_id(request)
     limiter = await _get_limiter()
     allowed, remaining, retry_after = await limiter.check(client_id)

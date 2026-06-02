@@ -1,7 +1,4 @@
-"""
-Document parser using Docling for high-fidelity PDF→Markdown conversion.
-Handles scanned PDFs via OCR, multi-column layouts, and tables.
-"""
+"""PDF and HTML parser using Docling: converts documents to clean Markdown."""
 from __future__ import annotations
 
 import io
@@ -153,11 +150,9 @@ class DocumentParser:
 
         soup = BeautifulSoup(content, "lxml")
 
-        # Remove navigation, headers, footers, scripts
         for tag in soup.find_all(["nav", "header", "footer", "script", "style"]):
             tag.decompose()
 
-        # Try to find the main document content area
         main = (
             soup.find("div", class_=re.compile(r"content|main|document", re.I))
             or soup.find("article")
@@ -167,7 +162,6 @@ class DocumentParser:
         if not main:
             return soup.get_text(separator="\n")
 
-        # Convert common HTML structure to Markdown-like text
         lines: list[str] = []
         for elem in main.find_all(
             ["h1", "h2", "h3", "h4", "p", "li", "table"], recursive=True

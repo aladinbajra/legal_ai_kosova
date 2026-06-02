@@ -20,28 +20,15 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text.lower().strip())
 
 
-# ── Fallback: term-frequency query coverage scorer ────────────────────────────
-
 def _tf_coverage_score(query: str, text: str) -> float:
-    """
-    Lightweight local re-ranking signal.
-
-    Computes what fraction of unique query terms appear in the document text.
-    This is a zero-dependency, zero-latency fallback that keeps the ordering
-    meaningful when Cohere is unavailable.
-
-    Limitation: treats all terms equally (no IDF weighting).
-    """
+    """Fraction of unique query terms present in the document. Zero-dependency fallback."""
     query_terms = set(_normalise(query).split())
     doc_terms   = set(_normalise(text).split())
     if not query_terms:
         return 0.0
     overlap = len(query_terms & doc_terms) / len(query_terms)
-    # Blend with the document's original RRF score (70/30) to preserve retrieval signal
     return overlap
 
-
-# ── Cohere implementation ──────────────────────────────────────────────────────
 
 async def _cohere_rerank(
     query: str,
@@ -67,11 +54,9 @@ async def _cohere_rerank(
     finally:
         await co.close()
 
-    # Build result in the order Cohere prefers
     reranked: list[RetrievedDocument] = []
     for result in response.results:
         doc = docs[result.index]
-        # Inject Cohere score as relevance_score for downstream use
         reranked.append(
             RetrievedDocument(
                 chunk_id=doc.chunk_id,
@@ -85,25 +70,15 @@ async def _cohere_rerank(
     return reranked
 
 
-# ── Local fallback implementation ──────────────────────────────────────────────
-
 def _local_rerank(
     query: str,
     docs: list[RetrievedDocument],
     top_n: int,
 ) -> list[RetrievedDocument]:
-    """
-    Local re-ranking using blended TF coverage + original RRF score.
-
-    Score = 0.7 × tf_coverage + 0.3 × normalised_rrf_score
-
-    No model downloads, no external calls, zero latency.
-    Quality is noticeably lower than Cohere — this is a degraded fallback only.
-    """
+    """Local rerank: 0.7 × TF coverage + 0.3 × normalised RRF score."""
     if not docs:
         return docs
 
-    # Normalise RRF scores to [0, 1] for blending
     max_score = max(d.relevance_score for d in docs) or 1.0
     min_score = min(d.relevance_score for d in docs)
     rng = max_score - min_score or 1.0
@@ -118,8 +93,6 @@ def _local_rerank(
     scored.sort(key=lambda x: x[0], reverse=True)
     return [doc for _, doc in scored[:top_n]]
 
-
-# ── Public interface ──────────────────────────────────────────────────────────
 
 class LegalReranker:
     """

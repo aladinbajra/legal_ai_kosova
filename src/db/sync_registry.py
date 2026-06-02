@@ -16,8 +16,6 @@ _KEY_PREFIX = "legal_ai:sync_run:"
 _registry_singleton: Optional["_BaseRegistry"] = None
 
 
-# ── Abstract protocol (not imported at runtime, for type-checking only) ───────
-
 class _BaseRegistry:
     async def set(self, run_id: str, record: SyncStatusResponse) -> None:
         raise NotImplementedError
@@ -28,8 +26,6 @@ class _BaseRegistry:
     async def close(self) -> None:
         pass
 
-
-# ── In-memory fallback ────────────────────────────────────────────────────────
 
 class InMemoryRegistry(_BaseRegistry):
     """
@@ -46,8 +42,6 @@ class InMemoryRegistry(_BaseRegistry):
     async def get(self, run_id: str) -> Optional[SyncStatusResponse]:
         return self._store.get(run_id)
 
-
-# ── Redis-backed registry ─────────────────────────────────────────────────────
 
 class RedisRegistry(_BaseRegistry):
     """
@@ -75,8 +69,6 @@ class RedisRegistry(_BaseRegistry):
     async def close(self) -> None:
         await self._client.aclose()
 
-
-# ── Factory ───────────────────────────────────────────────────────────────────
 
 async def get_sync_registry() -> _BaseRegistry:
     """
